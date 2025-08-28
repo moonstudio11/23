@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Login - MOON Studio</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #f8f9fa;
+        }
+
+        .card {
+            max-width: 900px;
+            margin: 40px auto;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+        }
+
+        .auth-buttons .btn {
+            min-width: 110px;
+        }
+
+        .small-note {
+            font-size: 0.9rem;
+            color: #555;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="card p-4">
+            <div class="row">
+                <div class="col-md-6 border-end">
+                    <h3>MOON Studio — Login</h3>
+                    <div class="mb-3">
+                        <label for="email" class="form-label">Email address</label>
+                        <input type="email" id="email" class="form-control" placeholder="email@example.com"
+                            autocomplete="email">
+                    </div>
+                    <div class="mb-3">
+                        <label for="password" class="form-label">Password</label>
+                        <input type="password" id="password" class="form-control" placeholder="Your password"
+                            autocomplete="current-password">
+                    </div>
+                    <div class="d-flex gap-2 auth-buttons">
+                        <button class="btn btn-primary" id="loginBtn">Login</button>
+                        <button class="btn btn-outline-secondary" id="showSignUpBtn">Sign Up</button>
+                        <button class="btn btn-outline-warning" id="showResetBtn">Forgot Password</button>
+                    </div>
+                </div>
+
+                <div class="col-md-6 px-4">
+                    <div id="signup-section" style="display:none">
+                        <h4>Create account</h4>
+                        <input id="newEmail" class="form-control mb-2" placeholder="Enter email">
+                        <input id="newPassword" type="password" class="form-control mb-2" placeholder="Enter password">
+                        <button id="signUpBtn" class="btn btn-success">Register & Login</button>
+                    </div>
+
+                    <div id="reset-section" style="display:none">
+                        <h4>Reset password</h4>
+                        <input id="resetEmail" class="form-control mb-2" placeholder="Registered email">
+                        <input id="newResetPassword" type="password" class="form-control mb-2"
+                            placeholder="New password">
+                        <button id="resetBtn" class="btn btn-danger">Reset Password</button>
+                    </div>
+
+                    <div id="info" class="mt-3"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====== Unified auth script (embed after jQuery) ====== -->
+    <script>
+        (function () {
+            // Storage keys
+            const KEY_USERS = 'users';        // app users list (registered) - kept in localStorage
+            const KEY_SAVED_CRED = 'savedCred'; // remember credentials for prefill (localStorage)
+            // Session key (temporary)
+            const SESSION_AUTH = 'sessionAuth';
+            const SESSION_USER = 'sessionUser';
+
+            // Helpers
+            function saveCredentialsLocally(email, password) {
+                // WARNING: storing password in localStorage is insecure. User requested "remember password".
+                localStorage.setItem(KEY_SAVED_CRED, JSON.stringify({ email, password }));
+            }
+            function loadSavedCredentials() {
+                try {
+                    return JSON.parse(localStorage.getItem(KEY_SAVED_CRED) || 'null');
+                } catch (e) { return null; }
+            }
+
+            // User DB helpers (client-side fake DB)
+            function getUsers() {
+                return JSON.parse(localStorage.getItem(KEY_USERS) || '[]');
+            }
+            function setUsers(arr) {
+                localStorage.setItem(KEY_USERS, JSON.stringify(arr));
+            }
+
+            // Validate credentials against stored users
+            function validateLogin(email, password) {
+                const users = getUsers();
+                return !!users.find(u => u.email === email && u.password === password);
+            }
+
+            // Register new user
+            function signUp(email, password) {
+                const pwdRegex = /^(?=.*[A-Z])(?=.*\d)(?=.*[._@]).{8,}$/;
+                if (!pwdRegex.test(password)) return { ok: false, msg: 'Password must be at least 8 characters, include an uppercase letter, a number and a symbol (._@).' };
+                let users = getUsers();
+                if (users.some(u => u.email === email)) return { ok: false, msg: 'Email already registered' };
+                users.push({ email, password });
+                setUsers(users);
+                return { ok: true };
+            }
+
+            // Reset password
+            function resetPassword(email, newPass) {
+                const pwdRegex = /^(?=.*[A-Z])(?=.*\d)(?=.*[._@]).{8,}$/;
+                if (!pwdRegex.test(newPass)) return { ok: false, msg: 'Password must be at least 8 characters, include an uppercase letter, a number and a symbol (._@).' };
+                let users = getUsers();
+                const idx = users.findIndex(u => u.email === email);
+                if (idx === -1) return { ok: false, msg: 'Email not found' };
+                users[idx].password = newPass;
+                setUsers(users);
+                return { ok: true };
+            }
+
+            // Create a temporary session so the user can enter homepage.
+            function setSessionAuth(email) {
+                sessionStorage.setItem(SESSION_AUTH, 'true');
+                sessionStorage.setItem(SESSION_USER, email);
+            }
+            function clearSessionAuth() {
+                sessionStorage.removeItem(SESSION_AUTH);
+                sessionStorage.removeItem(SESSION_USER);
+            }
+            function hasSessionAuth() {
+                return sessionStorage.getItem(SESSION_AUTH) === 'true';
+            }
+
+            // Prefill email/password if previously saved
+            $(document).ready(function () {
+                const saved = loadSavedCredentials();
+                if (saved && saved.email) $('#email').val(saved.email);
+                if (saved && saved.password) $('#password').val(saved.password);
+            });
+
+            // Page actions
+            $(function () {
+                // Redirect parameter handling
+                const params = new URLSearchParams(window.location.search);
+                const redirectTo = params.get('redirect');
+
+                // Show/hide sections
+                $('#showSignUpBtn').click(function () { $('#signup-section').show(); $('#reset-section').hide(); });
+                $('#showResetBtn').click(function () { $('#reset-section').show(); $('#signup-section').hide(); });
+
+                // Register
+                $('#signUpBtn').click(function () {
+                    const email = $('#newEmail').val().trim();
+                    const password = $('#newPassword').val().trim();
+                    if (!email || !password) { $('#info').text('Please enter email and password'); return; }
+                    const res = signUp(email, password);
+                    if (!res.ok) { alert(res.msg); return; }
+                    // Save credentials (remember)
+                    saveCredentialsLocally(email, password);
+                    // Create session only for immediate visit
+                    setSessionAuth(email);
+                    // Redirect
+                    if (redirectTo) window.location.href = decodeURIComponent(redirectTo);
+                    else window.location.href = 'homepage.html';
+                });
+
+                // Reset password
+                $('#resetBtn').click(function () {
+                    const email = $('#resetEmail').val().trim();
+                    const newPass = $('#newResetPassword').val().trim();
+                    const res = resetPassword(email, newPass);
+                    if (!res.ok) { alert(res.msg); return; }
+                    alert('Password reset successful. Please log in with your new password.');
+                    $('#reset-section').hide();
+                    // update saved credential if matches
+                    const saved = loadSavedCredentials();
+                    if (saved && saved.email === email) {
+                        saveCredentialsLocally(email, newPass);
+                    }
+                });
+
+                // Login
+                $('#loginBtn').click(function () {
+                    const email = $('#email').val().trim();
+                    const password = $('#password').val().trim();
+                    if (!email || !password) { alert('Please enter email and password'); return; }
+                    const ok = validateLogin(email, password);
+                    if (ok) {
+                        // Save credentials for next time prefill (NOTE: stores password in localStorage)
+                        saveCredentialsLocally(email, password);
+                        // create a temporary session to allow entering homepage now
+                        setSessionAuth(email);
+                        // redirect to homepage (or redirect param)
+                        if (redirectTo) window.location.href = decodeURIComponent(redirectTo);
+                        else window.location.href = 'homepage.html';
+                    } else {
+                        alert('Wrong email or password');
+                    }
+                });
+            });
+
+            // Expose (for other pages if needed)
+            window.MoonAuthLite = {
+                setSessionAuth, clearSessionAuth, hasSessionAuth, saveCredentialsLocally, loadSavedCredentials
+            };
+        })();
+    </script>
+
+    <!-- fontawesome -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/js/all.min.js"></script>
+</body>
+
+</html>
